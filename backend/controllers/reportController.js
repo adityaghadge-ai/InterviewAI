@@ -24,16 +24,18 @@ export const createReport = async (req, res, next) => {
 
     let totalScore = 0;
     let totalFluency = 0;
-    const answered = interview.questions.filter((q) => q.answer);
+    const answered = interview.questions.filter((q) => q.answer && q.answer.trim().length > 0);
 
-    interview.questions.forEach((q) => {
-      totalScore += q.score || 0;
-      totalFluency += q.fluencyScore || 70;
-    });
+    if (answered.length > 0) {
+      answered.forEach((q) => {
+        totalScore += q.score || 70;
+        totalFluency += q.fluencyScore || 70;
+      });
+    }
 
-    const qCount = interview.questions.length || 1;
-    const averageScore = Math.round(totalScore / qCount);
-    const averageFluency = Math.round(totalFluency / qCount);
+    const answeredCount = answered.length || 1;
+    const averageScore = answered.length > 0 ? Math.round(totalScore / answeredCount) : 65;
+    const averageFluency = answered.length > 0 ? Math.round(totalFluency / answeredCount) : 70;
     const confidenceScore = req.body.confidenceScore || Math.min(100, Math.round(averageFluency * 0.95 + 10));
     const communicationScore = Math.round((averageFluency + confidenceScore) / 2);
     const jdMatch = interview.jdMatchScore || 75;

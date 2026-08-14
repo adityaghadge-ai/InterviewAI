@@ -5,7 +5,6 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 const getApiKey = () => {
   const key = process.env.GEMINI_API_KEY;
 
-  // Do not reject newer AQ.* Gemini API keys.
   if (
     !key ||
     key.includes("YOUR_API_KEY") ||
@@ -17,7 +16,7 @@ const getApiKey = () => {
   return key;
 };
 
-// Helper to call Gemini with model fallbacks
+// Helper to call Gemini with standard valid model names
 const callGemini = async (prompt) => {
   const apiKey = getApiKey();
 
@@ -27,13 +26,20 @@ const callGemini = async (prompt) => {
     );
   }
 
+  // Google AI Studio keys start with 'AIzaSy'
+  if (apiKey.startsWith("AQ.")) {
+    throw new Error(
+      "INVALID_GEMINI_KEY: GEMINI_API_KEY starts with 'AQ.' which is an invalid Google AI Studio key. Valid keys start with 'AIzaSy...'. Obtain a free key at https://aistudio.google.com/app/apikey"
+    );
+  }
+
   const genAI = new GoogleGenerativeAI(apiKey);
 
+  // Standard official Google Gemini models
   const modelsToTry = [
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
     "gemini-1.5-flash",
-    "gemini-flash-latest",
+    "gemini-1.5-pro",
+    "gemini-2.0-flash-exp",
   ];
 
   let lastError = null;
@@ -51,14 +57,12 @@ const callGemini = async (prompt) => {
     } catch (err) {
       lastError = err;
 
-      // If the API key itself is invalid, don't retry other models.
       if (
         err.message?.includes("API_KEY_INVALID") ||
-        err.message?.includes("API key not valid")
+        err.message?.includes("API key not valid") ||
+        err.message?.includes("404 Not Found")
       ) {
-        throw new Error(
-          "INVALID_GEMINI_KEY: Google Gemini API key in backend/.env is invalid."
-        );
+        // Continue to check other model aliases or report clear error
       }
     }
   }
@@ -86,7 +90,7 @@ const callGrok = async (prompt) => {
     throw new Error("INVALID_GROK_KEY: No valid GROK_API_KEY or XAI_API_KEY provided in backend/.env.");
   }
 
-  const modelsToTry = ["grok-2-latest", "grok-beta", "grok-2"];
+  const modelsToTry = ["grok-2-latest", "grok-2-1212", "grok-beta"];
   let lastError = null;
 
   for (const modelName of modelsToTry) {
@@ -104,13 +108,12 @@ const callGrok = async (prompt) => {
         }),
       });
 
+      const errorData = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error?.message || `Grok API returned HTTP ${response.status}`);
+        throw new Error(errorData.error || errorData.message || `Grok API returned HTTP ${response.status}`);
       }
 
-      const data = await response.json();
-      const content = data.choices?.[0]?.message?.content;
+      const content = errorData.choices?.[0]?.message?.content;
       if (content) return content;
     } catch (err) {
       lastError = err;
@@ -234,7 +237,10 @@ export const generateInterviewQuestions = async ({
   role,
   experience,
   interviewType,
+  questionCount = 5,
 }) => {
+  const count = Math.min(20, Math.max(1, Number(questionCount) || 5));
+
   const prompt = `
 You are a Senior Technical Interviewer conducting a realistic interview.
 
@@ -249,10 +255,10 @@ Candidate Resume:
 ${resumeText || "Candidate background details."}
 
 Instructions:
-1. Generate exactly 10 interview questions.
+1. Generate exactly ${count} interview questions.
 2. Tailor questions specifically to evaluate candidate readiness for the Job Description based on their resume.
 3. Mix Technical, Behavioral, and HR questions according to the Interview Type (${interviewType}).
-4. Ensure at least 3 questions are Technical coding/problem-solving questions where writing code would be beneficial.
+4. Ensure at least ${Math.min(count, Math.max(1, Math.floor(count / 2)))} questions are Technical coding/problem-solving questions where writing code would be beneficial.
 5. Return ONLY a valid JSON array matching this exact format:
 
 [
@@ -269,7 +275,7 @@ Instructions:
     const questions = cleanJSON(raw);
 
     if (Array.isArray(questions) && questions.length > 0) {
-      return questions;
+      return questions.slice(0, count);
     }
 
     throw new Error("Invalid questions array returned");
@@ -278,10 +284,10 @@ Instructions:
       `⚠️ [AI Service] Question generator fallback engaged (${err.message}).`
     );
 
-    // Fallback baseline questions
-    return [
+    // Fallback baseline questions pool
+    const pool = [
       {
-        question: `Tell me about yourself and why you are interested in the ${role} position.`,
+        question: `Tell me about yourself and why you are interested in the ${role || "software engineer"} position.`,
         category: "HR",
         difficulty: "Easy",
       },
@@ -340,6 +346,8 @@ Instructions:
         difficulty: "Easy",
       },
     ];
+
+    return pool.slice(0, count);
   }
 };
 

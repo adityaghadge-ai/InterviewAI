@@ -12,7 +12,7 @@ export const uploadResume = async (req, res) => {
       });
     }
 
-    const { interviewId, jobDescription } = req.body;
+    const { interviewId, jobDescription, questionCount } = req.body;
 
     if (!interviewId) {
       if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
@@ -36,6 +36,9 @@ export const uploadResume = async (req, res) => {
     if (jobDescription) {
       interview.jobDescription = jobDescription;
     }
+
+    const qCount = Number(questionCount) || interview.questionCount || 5;
+    interview.questionCount = qCount;
 
     // Extract Resume Text from PDF
     const extractedText = await extractTextFromPDF(req.file.path);
@@ -66,6 +69,7 @@ export const uploadResume = async (req, res) => {
       role: interview.role,
       experience: interview.experience,
       interviewType: interview.interviewType,
+      questionCount: qCount,
     });
 
     interview.questions = generatedQuestions.map((q) => ({

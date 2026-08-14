@@ -3,7 +3,7 @@ import { evaluateAnswer } from "../services/geminiService.js";
 
 export const createInterview = async (req, res, next) => {
   try {
-    const { role, experience, interviewType, jobDescription } = req.body;
+    const { role, experience, interviewType, jobDescription, questionCount } = req.body;
 
     const interview = await Interview.create({
       user: req.user._id,
@@ -11,6 +11,7 @@ export const createInterview = async (req, res, next) => {
       experience,
       interviewType: interviewType || "Mixed",
       jobDescription: jobDescription || "",
+      questionCount: Number(questionCount) || 5,
       status: "in-progress",
       startedAt: new Date(),
       questions: [],

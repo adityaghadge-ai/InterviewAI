@@ -26,12 +26,20 @@ const EXPERIENCES = [
 
 const TYPES = ["Technical", "HR", "Behavioral", "Mixed"];
 
+const QUESTION_COUNT_OPTIONS = [
+  { count: 3, label: "3 Questions", desc: "Quick 5-min Sprint", tag: "Express" },
+  { count: 5, label: "5 Questions", desc: "Standard Practice", tag: "Recommended" },
+  { count: 10, label: "10 Questions", desc: "Deep Technical Round", tag: "Thorough" },
+  { count: 15, label: "15 Questions", desc: "Full Mastery Assessment", tag: "Comprehensive" },
+];
+
 export default function InterviewSetupPage() {
   const navigate = useNavigate();
 
   const [role, setRole] = useState("Full Stack Developer");
   const [experience, setExperience] = useState("1-3 Years");
   const [interviewType, setInterviewType] = useState("Mixed");
+  const [questionCount, setQuestionCount] = useState(5);
   const [jobDescription, setJobDescription] = useState("");
   const [resume, setResume] = useState(null);
 
@@ -45,12 +53,13 @@ export default function InterviewSetupPage() {
     setLoading(true);
 
     try {
-      // Step 1: Create interview record in MongoDB backend
+      // Step 1: Create interview record in MongoDB backend with dynamic questionCount
       const interviewRes = await axiosClient.post("/interviews", {
         role,
         experience,
         interviewType,
         jobDescription,
+        questionCount,
       });
 
       const interview = interviewRes.data.interview || interviewRes.data;
@@ -61,6 +70,7 @@ export default function InterviewSetupPage() {
       formData.append("interviewId", interview._id);
       formData.append("jobDescription", jobDescription);
       formData.append("role", role);
+      formData.append("questionCount", questionCount);
 
       const resumeRes = await axiosClient.post("/resume/upload", formData, {
         headers: { "Content-Type": "multipart/form-data" },
@@ -107,7 +117,7 @@ export default function InterviewSetupPage() {
           Configure Your <span className="gradient-text">AI Interview</span>
         </h1>
         <p className="text-slate-400 text-sm sm:text-base max-w-xl mx-auto">
-          Specify your target job details and upload your resume. Our Gemini AI model will calculate your JD fit score and generate custom interview questions.
+          Specify your target role, experience, preferred question count, and upload your resume. Our Gemini AI model will calculate your JD fit score and generate tailored interview questions.
         </p>
       </div>
 
@@ -121,7 +131,7 @@ export default function InterviewSetupPage() {
               </div>
               <div>
                 <h2 className="text-xl font-bold text-white">Gemini Resume vs JD Analysis</h2>
-                <p className="text-xs text-slate-400">Target Role: {role}</p>
+                <p className="text-xs text-slate-400">Target Role: {role} ({questionCount} Questions)</p>
               </div>
             </div>
 
@@ -183,7 +193,7 @@ export default function InterviewSetupPage() {
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                className="w-full glass-input px-4 py-3 rounded-xl text-sm"
+                className="w-full glass-input px-4 py-3 rounded-xl text-sm font-medium"
               >
                 {ROLES.map((r) => (
                   <option key={r} value={r} className="bg-slate-900 text-white">
@@ -201,7 +211,7 @@ export default function InterviewSetupPage() {
               <select
                 value={experience}
                 onChange={(e) => setExperience(e.target.value)}
-                className="w-full glass-input px-4 py-3 rounded-xl text-sm"
+                className="w-full glass-input px-4 py-3 rounded-xl text-sm font-medium"
               >
                 {EXPERIENCES.map((e) => (
                   <option key={e} value={e} className="bg-slate-900 text-white">
@@ -214,12 +224,12 @@ export default function InterviewSetupPage() {
             {/* Interview Type */}
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2 flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-pink-400" /> Interview Type
+                <Layers className="w-4 h-4 text-pink-400" /> Interview Round
               </label>
               <select
                 value={interviewType}
                 onChange={(e) => setInterviewType(e.target.value)}
-                className="w-full glass-input px-4 py-3 rounded-xl text-sm"
+                className="w-full glass-input px-4 py-3 rounded-xl text-sm font-medium"
               >
                 {TYPES.map((t) => (
                   <option key={t} value={t} className="bg-slate-900 text-white">
@@ -227,6 +237,50 @@ export default function InterviewSetupPage() {
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          {/* Dynamic Question Count Selector */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-indigo-400" /> Dynamic Question Length
+              </span>
+              <span className="badge-indigo">
+                Selected: {questionCount} Questions
+              </span>
+            </label>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {QUESTION_COUNT_OPTIONS.map((opt) => {
+                const selected = questionCount === opt.count;
+                return (
+                  <button
+                    key={opt.count}
+                    type="button"
+                    onClick={() => setQuestionCount(opt.count)}
+                    className={`p-3.5 rounded-2xl border text-left transition-all relative overflow-hidden flex flex-col justify-between ${
+                      selected
+                        ? "bg-indigo-600/20 border-indigo-500 shadow-lg shadow-indigo-600/20"
+                        : "bg-slate-900/60 border-white/10 hover:border-white/20 hover:bg-slate-900/80"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className={`text-sm font-bold ${selected ? "text-white" : "text-slate-200"}`}>
+                          {opt.label}
+                        </span>
+                        <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                          selected ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-400"
+                        }`}>
+                          {opt.tag}
+                        </span>
+                      </div>
+                      <span className="text-xs text-slate-400 block">{opt.desc}</span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -278,7 +332,7 @@ export default function InterviewSetupPage() {
               </div>
             ) : (
               <>
-                <span>Analyze Fit & Prepare Interview</span>
+                <span>Analyze Fit & Prepare {questionCount}-Question Interview</span>
                 <ArrowRight className="w-5 h-5" />
               </>
             )}

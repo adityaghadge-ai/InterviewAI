@@ -93,14 +93,19 @@ export default function ReportPage() {
       </div>
 
       {/* Main Score Hero Card */}
-      <div className="glass-panel p-8 rounded-3xl relative overflow-hidden border border-purple-500/30">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="glass-panel p-8 rounded-3xl relative overflow-hidden border border-indigo-500/25">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none" />
 
         <div className="flex flex-col md:flex-row items-center justify-between gap-6 relative z-10">
           <div className="space-y-2 text-center md:text-left">
-            <span className="px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 text-xs font-bold uppercase tracking-wider">
-              {interview?.role || "Software Developer"} Mock Report
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="badge-indigo uppercase tracking-wider">
+                {interview?.role || "Software Developer"} Mock Report
+              </span>
+              <span className="badge-cyan uppercase tracking-wider">
+                {reportData.interviewSummary?.answeredQuestions ?? interview?.currentQuestion ?? 0} / {reportData.interviewSummary?.totalQuestions ?? interview?.questions?.length ?? 5} Questions Answered
+              </span>
+            </div>
             <h1 className="text-3xl sm:text-4xl font-extrabold text-white">
               Interview Evaluation Score
             </h1>

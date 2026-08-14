@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { Canvas } from "@react-three/fiber";
 import Editor from "@monaco-editor/react";
 import {
-  Mic, MicOff, Camera, Play, CheckCircle2, RotateCcw, AlertTriangle, Sparkles, Code2, Volume2, ArrowRight, ShieldAlert, Award
+  Mic, MicOff, Camera, Play, CheckCircle2, RotateCcw, AlertTriangle, Sparkles, Code2, Volume2, ArrowRight, ShieldAlert, Award, LogOut, X
 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -33,7 +33,7 @@ using namespace std;
 int main() {
     cout << "Executing solution..." << endl;
     return 0;
-}`,
+} `,
   java: `// Write your Java solution here
 public class Main {
     public static void main(String[] args) {
@@ -51,10 +51,11 @@ export default function InterviewRoomPage() {
   const [interview, setInterview] = useState(null);
   const [currentQuestionObj, setCurrentQuestionObj] = useState(null);
   const [questionIndex, setQuestionIndex] = useState(0);
-  const [totalQuestions, setTotalQuestions] = useState(10);
+  const [totalQuestions, setTotalQuestions] = useState(5);
   const [loadingQuestion, setLoadingQuestion] = useState(true);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
   const [ending, setEnding] = useState(false);
+  const [showExitModal, setShowExitModal] = useState(false);
 
   // Technical Monaco Code Editor state
   const [language, setLanguage] = useState("javascript");
@@ -106,6 +107,8 @@ export default function InterviewRoomPage() {
       setInterview(data);
       if (data.questions?.length > 0) {
         setTotalQuestions(data.questions.length);
+      } else if (data.questionCount) {
+        setTotalQuestions(data.questionCount);
       }
       await fetchNextQuestion();
     } catch (err) {
@@ -122,15 +125,15 @@ export default function InterviewRoomPage() {
       const res = await axiosClient.get(`/interviews/${id}/next-question`);
 
       if (res.data.completed) {
-        toast.success("Interview Finished! Generating final analytics report...");
-        await generateReportAndNavigate();
+        toast.success("Interview Finished! Synthesizing performance report...");
+        await confirmExitAndGenerateReport();
         return;
       }
 
       const qObj = res.data.question;
       setCurrentQuestionObj(qObj);
       setQuestionIndex(res.data.currentQuestion ?? 0);
-      setTotalQuestions(res.data.totalQuestions || 10);
+      setTotalQuestions(res.data.totalQuestions || 5);
 
       // Reset speech & code editors
       resetTranscript();
@@ -219,10 +222,25 @@ export default function InterviewRoomPage() {
     }
   };
 
-  const generateReportAndNavigate = async () => {
+  const confirmExitAndGenerateReport = async () => {
+    setEnding(true);
+    stopListening();
+    stopDetection();
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+
     const emotionMetrics = processEmotionSamples(emotionSamples);
     const speechMetrics = analyzeSpeechFluency(transcript, 60);
 
+    // Step 1: Mark interview ended in backend
+    try {
+      await axiosClient.put(`/interviews/${id}/end`);
+    } catch (endErr) {
+      console.warn("Notice: End interview API returned fallback status:", endErr?.message);
+    }
+
+    // Step 2: Generate Report in backend
     try {
       await axiosClient.post(`/reports/${id}`, {
         wpm: speechMetrics.wpm || 135,
@@ -230,45 +248,92 @@ export default function InterviewRoomPage() {
         dominantEmotion: emotionMetrics.dominantEmotion,
         confidenceScore: emotionMetrics.confidenceScore,
       });
-      navigate(`/report/${id}`);
-    } catch (err) {
-      console.error("Report generation fallback:", err);
-      navigate(`/report/${id}`);
+    } catch (repErr) {
+      console.warn("Notice: Report creation fallback:", repErr?.message);
     }
-  };
 
-  const handleEndInterview = async () => {
-    setEnding(true);
-    stopListening();
-    stopDetection();
-
-    try {
-      await axiosClient.put(`/interviews/${id}/end`);
-      await generateReportAndNavigate();
-    } catch (err) {
-      console.error(err);
-      toast.error("Failed to end interview");
-    } finally {
-      setEnding(false);
-    }
+    // Step 3: Always navigate smoothly to Report Page
+    toast.success("Session finished! Opening evaluation report...");
+    navigate(`/report/${id}`);
   };
 
   const speechStats = analyzeSpeechFluency(transcript);
   const emotionStats = processEmotionSamples(emotionSamples);
   const isTechnicalQuestion = currentQuestionObj?.category === "Technical";
+  const progressPercent = Math.min(100, Math.round(((questionIndex + 1) / (totalQuestions || 1)) * 100));
 
   return (
-    <div className="min-h-screen p-4 sm:p-6 max-w-[1600px] mx-auto space-y-6">
+    <div className="min-h-screen p-4 sm:p-6 max-w-[1600px] mx-auto space-y-6 relative">
+      {/* Dynamic Progress Bar Top Line */}
+      <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden border border-white/5">
+        <div
+          className="bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-400 h-full transition-all duration-500 shadow-lg shadow-indigo-500/40"
+          style={{ width: `${progressPercent}%` }}
+        />
+      </div>
+
+      {/* Exit Confirmation Modal */}
+      {showExitModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="glass-panel p-6 sm:p-8 rounded-3xl max-w-md w-full border border-indigo-500/30 space-y-6 shadow-2xl relative animate-in fade-in zoom-in duration-200">
+            <button
+              onClick={() => setShowExitModal(false)}
+              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white rounded-xl bg-slate-900/60"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-2xl bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-white">Exit Mock Interview?</h3>
+                <p className="text-xs text-slate-400">Current progress: Question {questionIndex + 1} of {totalQuestions}</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-slate-300 bg-slate-900/60 p-4 rounded-xl border border-white/5">
+              Exiting now will conclude your session. An AI analytics report will be generated immediately based on your answers completed so far.
+            </p>
+
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setShowExitModal(false)}
+                className="flex-1 py-3 rounded-xl glass-card text-xs font-bold text-slate-300 hover:text-white"
+              >
+                Resume Session
+              </button>
+
+              <button
+                onClick={confirmExitAndGenerateReport}
+                disabled={ending}
+                className="flex-1 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-all shadow-lg shadow-rose-600/30 flex items-center justify-center gap-2"
+              >
+                {ending ? (
+                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <LogOut className="w-4 h-4" />
+                    <span>Exit & View Report</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Header Bar */}
       <div className="glass-panel p-4 sm:px-6 rounded-2xl flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-purple-600/30 text-purple-400 border border-purple-500/30">
+          <div className="p-2.5 rounded-xl bg-indigo-600/25 text-indigo-400 border border-indigo-500/30">
             <Sparkles className="w-5 h-5 animate-pulse" />
           </div>
           <div>
             <h1 className="text-lg font-bold text-white flex items-center gap-2">
               <span>{interview?.role || "Technical"} Mock Interview</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/30">
+              <span className="badge-indigo">
                 Question {questionIndex + 1} of {totalQuestions}
               </span>
             </h1>
@@ -279,7 +344,7 @@ export default function InterviewRoomPage() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => speakQuestion(currentQuestionObj?.question)}
-            className="px-3 py-2 rounded-xl glass-card text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5"
+            className="px-3.5 py-2 rounded-xl glass-card text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5"
             title="Read Question Aloud"
           >
             <Volume2 className="w-4 h-4 text-cyan-400" />
@@ -287,11 +352,12 @@ export default function InterviewRoomPage() {
           </button>
 
           <button
-            onClick={handleEndInterview}
+            onClick={() => setShowExitModal(true)}
             disabled={ending}
-            className="px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-bold transition-colors"
+            className="px-4 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-bold transition-colors flex items-center gap-1.5"
           >
-            {ending ? "Finishing Report..." : "End Session"}
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Exit Session</span>
           </button>
         </div>
       </div>
@@ -303,7 +369,7 @@ export default function InterviewRoomPage() {
         </div>
       )}
 
-      {/* Main Grid: Left Webcam/3D Avatar Engine | Right Question & Answer Workspace */}
+      {/* Main Grid: Left Video & 3D Avatar | Right Question & Answer Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Video Scanner & 3D Reactive Avatar */}
         <div className="lg:col-span-4 space-y-6">
@@ -353,7 +419,9 @@ export default function InterviewRoomPage() {
               <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-cyan-400" /> 3D AI Interviewer Core
               </span>
-              <span className="text-[10px] text-slate-400">Three.js Fiber Engine</span>
+              <span className="text-[10px] text-purple-300 font-semibold px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-500/30">
+                {listening ? "Listening..." : loadingQuestion ? "Thinking..." : "Interactive AI"}
+              </span>
             </div>
 
             <div className="flex-1 rounded-2xl overflow-hidden bg-slate-950/50">
@@ -391,18 +459,18 @@ export default function InterviewRoomPage() {
         {/* Right Column: Question Display, Monaco Code Editor / Speech Transcript, and Controls */}
         <div className="lg:col-span-8 space-y-6">
           {/* Question Card */}
-          <div className="glass-panel p-6 rounded-3xl relative border border-purple-500/20">
+          <div className="glass-panel p-6 rounded-3xl relative border border-indigo-500/20">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-lg bg-purple-600/30 border border-purple-500/40 text-purple-300 text-xs font-bold">
+                <span className="badge-indigo">
                   {currentQuestionObj?.category || "General"}
                 </span>
-                <span className="px-3 py-1 rounded-lg bg-slate-800 border border-white/10 text-slate-300 text-xs font-medium">
+                <span className="px-3 py-1 rounded-lg bg-slate-800/80 border border-white/10 text-slate-300 text-xs font-semibold">
                   Difficulty: {currentQuestionObj?.difficulty || "Medium"}
                 </span>
               </div>
 
-              <span className="text-xs text-slate-400">Step {questionIndex + 1} / {totalQuestions}</span>
+              <span className="text-xs text-slate-400 font-bold">Step {questionIndex + 1} of {totalQuestions}</span>
             </div>
 
             {loadingQuestion ? (
@@ -433,7 +501,7 @@ export default function InterviewRoomPage() {
                       setLanguage(e.target.value);
                       setCode(STARTER_CODES[e.target.value] || STARTER_CODES.javascript);
                     }}
-                    className="glass-input px-3 py-1.5 rounded-xl text-xs"
+                    className="glass-input px-3 py-1.5 rounded-xl text-xs font-semibold"
                   >
                     <option value="javascript" className="bg-slate-900 text-white">JavaScript</option>
                     <option value="python" className="bg-slate-900 text-white">Python</option>

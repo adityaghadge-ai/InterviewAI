@@ -132,6 +132,12 @@ const interviewSchema = new mongoose.Schema(
     // AI Generated Questions
     questions: [questionSchema],
 
+    // Dynamic Question Count
+    questionCount: {
+      type: Number,
+      default: 5,
+    },
+
     // Current Question Index
     currentQuestion: {
       type: Number,
