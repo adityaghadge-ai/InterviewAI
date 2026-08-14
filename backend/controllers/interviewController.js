@@ -124,12 +124,27 @@ export const getNextQuestion = async (req, res, next) => {
 
 export const endInterview = async (req, res, next) => {
   try {
-    const interview = await Interview.findById(req.params.id);
+    let interview;
+    try {
+      interview = await Interview.findById(req.params.id);
+    } catch (dbErr) {
+      return res.status(404).json({
+        success: false,
+        message: "Interview not found or invalid ID format",
+      });
+    }
 
     if (!interview) {
       return res.status(404).json({
         success: false,
         message: "Interview not found",
+      });
+    }
+
+    if (interview.user && req.user && interview.user.toString() !== req.user._id.toString()) {
+      return res.status(401).json({
+        success: false,
+        message: "Unauthorized to end this interview",
       });
     }
 
@@ -142,7 +157,7 @@ export const endInterview = async (req, res, next) => {
       );
     }
 
-    if (req.body.videoUrl) {
+    if (req.body?.videoUrl) {
       interview.videoUrl = req.body.videoUrl;
     }
 

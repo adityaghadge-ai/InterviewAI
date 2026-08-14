@@ -70,7 +70,89 @@ const callGemini = async (prompt) => {
   );
 };
 
-// Clean JSON response from Gemini codeblocks
+// Get Grok (xAI) API key from backend/.env
+const getGrokApiKey = () => {
+  const key = process.env.GROK_API_KEY || process.env.XAI_API_KEY;
+  if (!key || key.includes("YOUR_API_KEY") || key.length < 20) {
+    return null;
+  }
+  return key;
+};
+
+// Helper to call Grok (xAI) OpenAI-compatible API
+const callGrok = async (prompt) => {
+  const apiKey = getGrokApiKey();
+  if (!apiKey) {
+    throw new Error("INVALID_GROK_KEY: No valid GROK_API_KEY or XAI_API_KEY provided in backend/.env.");
+  }
+
+  const modelsToTry = ["grok-2-latest", "grok-beta", "grok-2"];
+  let lastError = null;
+
+  for (const modelName of modelsToTry) {
+    try {
+      const response = await fetch("https://api.x.ai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: modelName,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.7,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error?.message || `Grok API returned HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (content) return content;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw new Error(`All Grok models failed: ${lastError?.message || "Unknown error"}`);
+};
+
+// Primary AI dispatcher: Tries Gemini first, falls back to Grok if Gemini fails or is rate limited/503
+const callAI = async (prompt) => {
+  let geminiError = null;
+
+  // 1. Try Gemini first if key exists
+  if (getApiKey()) {
+    try {
+      return await callGemini(prompt);
+    } catch (err) {
+      geminiError = err;
+      console.warn(`⚠️ Gemini AI failed (${err.message}). Attempting Grok AI fallback...`);
+    }
+  }
+
+  // 2. Try Grok fallback if key exists
+  if (getGrokApiKey()) {
+    try {
+      console.log("⚡ [AI Service] Invoking Grok AI fallback...");
+      return await callGrok(prompt);
+    } catch (grokErr) {
+      console.error("❌ [AI Service] Grok AI fallback failed:", grokErr.message);
+      throw new Error(`All AI Providers failed. Gemini: ${geminiError?.message || 'N/A'}, Grok: ${grokErr.message}`);
+    }
+  }
+
+  if (geminiError) {
+    throw geminiError;
+  }
+
+  throw new Error("INVALID_AI_KEY: No valid GEMINI_API_KEY or GROK_API_KEY provided in backend/.env.");
+};
+
+// Clean JSON response from AI codeblocks
 const cleanJSON = (rawText) => {
   const cleaned = rawText
     .replace(/```json|```/gi, "")
@@ -118,19 +200,12 @@ Instructions:
 `;
 
   try {
-    const raw = await callGemini(prompt);
+    const raw = await callAI(prompt);
     return cleanJSON(raw);
   } catch (err) {
-    if (err.message?.includes("INVALID_GEMINI_KEY")) {
-      console.warn(
-        "⚠️ [Gemini AI] Invalid/Missing GEMINI_API_KEY in backend/.env. Using intelligent resume analyzer fallback."
-      );
-    } else {
-      console.error(
-        "Error analyzing resume against JD:",
-        err.message
-      );
-    }
+    console.warn(
+      `⚠️ [AI Service] Resume analysis fallback engaged (${err.message}).`
+    );
 
     return {
       jdMatchScore: 78,
@@ -190,7 +265,7 @@ Instructions:
 `;
 
   try {
-    const raw = await callGemini(prompt);
+    const raw = await callAI(prompt);
     const questions = cleanJSON(raw);
 
     if (Array.isArray(questions) && questions.length > 0) {
@@ -199,16 +274,9 @@ Instructions:
 
     throw new Error("Invalid questions array returned");
   } catch (err) {
-    if (err.message?.includes("INVALID_GEMINI_KEY")) {
-      console.warn(
-        "⚠️ [Gemini AI] Invalid/Missing GEMINI_API_KEY in backend/.env. Using structured role question generator fallback."
-      );
-    } else {
-      console.error(
-        "Error generating questions with Gemini:",
-        err.message
-      );
-    }
+    console.warn(
+      `⚠️ [AI Service] Question generator fallback engaged (${err.message}).`
+    );
 
     // Fallback baseline questions
     return [
@@ -319,19 +387,12 @@ Instructions:
 `;
 
   try {
-    const raw = await callGemini(prompt);
+    const raw = await callAI(prompt);
     return cleanJSON(raw);
   } catch (err) {
-    if (err.message?.includes("INVALID_GEMINI_KEY")) {
-      console.warn(
-        "⚠️ [Gemini AI] Invalid/Missing GEMINI_API_KEY in backend/.env. Using live evaluator fallback."
-      );
-    } else {
-      console.error(
-        "Error evaluating answer:",
-        err.message
-      );
-    }
+    console.warn(
+      `⚠️ [AI Service] Live evaluator fallback engaged (${err.message}).`
+    );
 
     const hasCode =
       codeSnippet && codeSnippet.trim().length > 10;
@@ -421,19 +482,12 @@ Instructions:
 `;
 
   try {
-    const raw = await callGemini(prompt);
+    const raw = await callAI(prompt);
     return cleanJSON(raw);
   } catch (err) {
-    if (err.message?.includes("INVALID_GEMINI_KEY")) {
-      console.warn(
-        "⚠️ [Gemini AI] Invalid/Missing GEMINI_API_KEY in backend/.env. Using report synthesizer fallback."
-      );
-    } else {
-      console.error(
-        "Error generating final report feedback:",
-        err.message
-      );
-    }
+    console.warn(
+      `⚠️ [AI Service] Report synthesizer fallback engaged (${err.message}).`
+    );
 
     return {
       feedback:

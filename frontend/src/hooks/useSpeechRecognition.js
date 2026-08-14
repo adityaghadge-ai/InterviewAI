@@ -24,21 +24,40 @@ export const useSpeechRecognition = () => {
       if (finalText) setTranscript((prev) => prev + finalText);
     };
 
-    recognition.onerror = (e) => console.error("Speech recognition error:", e.error);
+    recognition.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted" || e.error === "network") {
+        return;
+      }
+      console.warn("Speech recognition notice:", e.error);
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+    };
 
     recognitionRef.current = recognition;
   }, []);
 
   const startListening = useCallback(() => {
     if (recognitionRef.current && !listening) {
-      recognitionRef.current.start();
-      setListening(true);
+      try {
+        recognitionRef.current.start();
+        setListening(true);
+      } catch (err) {
+        if (err.name !== "InvalidStateError") {
+          console.warn("Speech recognition start notice:", err);
+        }
+      }
     }
   }, [listening]);
 
   const stopListening = useCallback(() => {
     if (recognitionRef.current && listening) {
-      recognitionRef.current.stop();
+      try {
+        recognitionRef.current.stop();
+      } catch (err) {
+        // Ignore stop errors if already inactive
+      }
       setListening(false);
     }
   }, [listening]);

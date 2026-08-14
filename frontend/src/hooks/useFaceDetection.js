@@ -10,9 +10,9 @@ export const useFaceDetection = (videoRef) => {
   useEffect(() => {
     const loadModels = async () => {
       const modelLocations = [
-        "/models",
-        "https://cdn.jsdelivr.net/gh/cbrandolino/cam-emotion@master/public/models",
         "https://justadudewhohacks.github.io/face-api.js/models",
+        "https://cdn.jsdelivr.net/gh/cbrandolino/cam-emotion@master/public/models",
+        "/models",
       ];
 
       for (const uri of modelLocations) {
