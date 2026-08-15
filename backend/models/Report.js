@@ -123,6 +123,28 @@ const reportSchema = new mongoose.Schema(
       },
     ],
 
+    // Career Insights & Hiring Predictor
+    careerInsights: {
+      hiringProbability: {
+        type: Number,
+        default: 82,
+      },
+      salaryBenchmark: {
+        minSalary: { type: String, default: "$110,000" },
+        maxSalary: { type: String, default: "$145,000" },
+        currency: { type: String, default: "USD" },
+        marketPercentile: { type: String, default: "78th Percentile" },
+      },
+    },
+
+    // STAR Method Overall Assessment
+    starMethodOverall: {
+      situationScore: { type: Number, default: 85 },
+      taskScore: { type: Number, default: 82 },
+      actionScore: { type: Number, default: 88 },
+      resultScore: { type: Number, default: 75 },
+    },
+
     // Interview Summary
     interviewSummary: {
       totalQuestions: {

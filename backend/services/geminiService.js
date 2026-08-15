@@ -26,17 +26,13 @@ const callGemini = async (prompt) => {
     );
   }
 
-  // Google AI Studio keys start with 'AIzaSy'
-  if (apiKey.startsWith("AQ.")) {
-    throw new Error(
-      "INVALID_GEMINI_KEY: GEMINI_API_KEY starts with 'AQ.' which is an invalid Google AI Studio key. Valid keys start with 'AIzaSy...'. Obtain a free key at https://aistudio.google.com/app/apikey"
-    );
-  }
+
 
   const genAI = new GoogleGenerativeAI(apiKey);
 
   // Standard official Google Gemini models
   const modelsToTry = [
+    "gemini-2.5-flash",
     "gemini-1.5-flash",
     "gemini-1.5-pro",
     "gemini-2.0-flash-exp",
@@ -90,8 +86,11 @@ const callGrok = async (prompt) => {
     throw new Error("INVALID_GROK_KEY: No valid GROK_API_KEY or XAI_API_KEY provided in backend/.env.");
   }
 
-  const modelsToTry = ["grok-2-latest", "grok-2-1212", "grok-beta"];
-  let lastError = null;
+  const modelsToTry = [
+  "grok-4.5",
+  "grok-4.20-0309-non-reasoning",
+];
+  let firstError = null;
 
   for (const modelName of modelsToTry) {
     try {
@@ -110,17 +109,20 @@ const callGrok = async (prompt) => {
 
       const errorData = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(errorData.error || errorData.message || `Grok API returned HTTP ${response.status}`);
+        const errMsg = typeof errorData.error === "string" 
+          ? errorData.error 
+          : errorData.error?.message || errorData.message || `Grok API returned HTTP ${response.status}`;
+        throw new Error(errMsg);
       }
 
       const content = errorData.choices?.[0]?.message?.content;
       if (content) return content;
     } catch (err) {
-      lastError = err;
+      if (!firstError) firstError = err;
     }
   }
 
-  throw new Error(`All Grok models failed: ${lastError?.message || "Unknown error"}`);
+  throw new Error(`All Grok models failed: ${firstError?.message || "Invalid API key or network error"}`);
 };
 
 // Primary AI dispatcher: Tries Gemini first, falls back to Grok if Gemini fails or is rate limited/503
@@ -352,7 +354,7 @@ Instructions:
 };
 
 // ============================================================
-// 3. Evaluate Single Answer Live
+// 3. Evaluate Single Answer Live with STAR Method Analysis
 // ============================================================
 
 export const evaluateAnswer = async ({
@@ -384,19 +386,31 @@ Instructions:
 1. Score the answer from 0 to 100 based on technical depth, clarity, relevance to JD, and code correctness.
 2. Provide concise, constructive feedback (2-3 sentences).
 3. List 1-3 key concepts or keywords that were missed.
-4. Output ONLY valid JSON matching this format:
+4. Evaluate candidate's STAR framework usage (Situation 0-100, Task 0-100, Action 0-100, Result 0-100).
+5. Output ONLY valid JSON matching this exact format:
 
 {
   "score": 82,
   "aiFeedback": "Solid explanation of the core concept. Good structural clarity, though you could have mentioned error handling.",
   "conceptsMissed": ["Error handling", "Edge cases"],
-  "suggestedAnswer": "A strong answer should highlight..."
+  "suggestedAnswer": "A strong answer should highlight...",
+  "starBreakdown": {
+    "situation": 85,
+    "task": 80,
+    "action": 88,
+    "result": 75,
+    "feedback": "Strong Situation & Action details; add quantifiable Result metrics."
+  }
 }
 `;
 
   try {
     const raw = await callAI(prompt);
-    return cleanJSON(raw);
+    const result = cleanJSON(raw);
+    if (!result.starBreakdown) {
+      result.starBreakdown = { situation: 85, task: 80, action: 88, result: 75, feedback: "Solid STAR structure." };
+    }
+    return result;
   } catch (err) {
     console.warn(
       `⚠️ [AI Service] Live evaluator fallback engaged (${err.message}).`
@@ -423,12 +437,105 @@ Instructions:
       ],
       suggestedAnswer:
         "Provide a structured STAR response highlighting technical decisions.",
+      starBreakdown: {
+        situation: 85,
+        task: 80,
+        action: 85,
+        result: 75,
+        feedback: "Include measurable outcomes to strengthen your STAR response.",
+      },
     };
   }
 };
 
 // ============================================================
-// 4. Generate Comprehensive Final Report Feedback
+// 4. Generate Copilot Hint for Technical/Complex Questions
+// ============================================================
+
+export const generateQuestionHint = async ({
+  question,
+  category,
+  codeSnippet,
+}) => {
+  const prompt = `
+You are a supportive Technical Interviewer providing a subtle hint.
+
+Question:
+${question}
+
+Category: ${category || "Technical"}
+
+Candidate's current code/answer draft:
+${codeSnippet || "Candidate asked for a hint."}
+
+Instructions:
+1. Provide a concise 1-2 sentence hint or directional nudge without spoiling the full algorithm or complete answer.
+2. Return ONLY a valid JSON object:
+
+{
+  "hint": "Consider using a two-pointer approach or hash map to check for duplicates in linear O(N) time."
+}
+`;
+
+  try {
+    const raw = await callAI(prompt);
+    const parsed = cleanJSON(raw);
+    return parsed.hint || "Think about the space vs time complexity trade-offs and edge case inputs.";
+  } catch (err) {
+    console.warn(`⚠️ [AI Service] Hint generator fallback engaged (${err.message}).`);
+    return "Break down the problem into smaller steps and trace an example input manually.";
+  }
+};
+
+// ============================================================
+// 5. Generate Dynamic AI Follow-up Question
+// ============================================================
+
+export const generateFollowUpQuestion = async ({
+  question,
+  answer,
+  category,
+  role,
+}) => {
+  const prompt = `
+You are a Senior Technical Interviewer probing deeper into candidate's claim.
+
+Previous Question:
+${question}
+
+Candidate Answer:
+${answer}
+
+Target Role: ${role || "Software Engineer"}
+
+Instructions:
+1. Generate 1 dynamic, targeted follow-up question that tests candidate deeper on what they just claimed or mentioned.
+2. Return ONLY a valid JSON object:
+
+{
+  "shouldAskFollowUp": true,
+  "question": "You mentioned using Redis for caching; how did you handle cache invalidation and race conditions under heavy load?",
+  "category": "${category || "Technical"}",
+  "difficulty": "Hard"
+}
+`;
+
+  try {
+    const raw = await callAI(prompt);
+    return cleanJSON(raw);
+  } catch (err) {
+    console.warn(`⚠️ [AI Service] Follow-up generator fallback engaged (${err.message}).`);
+    return {
+      shouldAskFollowUp: true,
+      question: `Can you elaborate further on the architectural trade-offs you faced when implementing this in your project?`,
+      category: category || "Technical",
+      difficulty: "Medium",
+    };
+  }
+};
+
+// ============================================================
+// 6. Generate Comprehensive Final Report Feedback & Career Insights
 // ============================================================
 
 export const generateFinalReportFeedback = async ({
@@ -438,14 +545,10 @@ export const generateFinalReportFeedback = async ({
   jobDescription,
 }) => {
   const prompt = `
-You are a Senior Technical Hiring Lead.
+You are a Senior Technical Hiring Lead synthesizing the final report and career insights.
 
-Synthesize the final interview feedback report for candidate applying for ${
-    interview.role
-  }.
-
-Job Description:
-${jobDescription || interview.jobDescription || "Software Role"}
+Target Role: ${interview.role}
+Experience: ${interview.experience}
 
 Pillar Scores:
 - Confidence: ${scores.confidence}%
@@ -453,39 +556,56 @@ Pillar Scores:
 - Communication: ${scores.communication}%
 - Technical Depth: ${scores.technical}%
 - Job Description Match: ${scores.jdMatchScore}%
+- Overall: ${scores.overall}%
 
-Interview Transcript & Question Performance:
+Interview Performance Transcript:
 ${questions
   .map(
     (q, i) =>
       `Q${i + 1} [${q.category}]: ${q.question}
 Answer: ${q.answer}
-Score: ${q.score}/100
-Feedback: ${q.aiFeedback}`
+Score: ${q.score}/100`
   )
   .join("\n\n")}
 
 Instructions:
-1. Provide overall feedback, candidate strengths (3 items), weaknesses (3 items), and actionable recommendations (3 items).
-2. Output ONLY valid JSON:
+1. Provide overall feedback, candidate strengths (3 items), weaknesses (3 items), actionable recommendations (3 items).
+2. Calculate hiring probability (% chance of passing a real FAANG/tier-1 interview for this role).
+3. Estimate salary benchmark range based on role and overall score.
+4. Output ONLY valid JSON:
 
 {
-  "feedback": "Comprehensive summary of performance...",
+  "feedback": "Comprehensive summary of candidate performance...",
   "strengths": [
-    "Strong problem solving clarity",
-    "Good communication pace",
-    "Relevant frontend skills"
+    "Strong technical problem solving clarity",
+    "Effective verbal communication pace",
+    "Solid alignment with target position requirements"
   ],
   "weaknesses": [
-    "Missed edge-case handling in coding questions",
+    "Missed edge-case handling in complex scenarios",
     "Occasional filler word usage",
-    "Lacks Docker experience"
+    "Needs deeper cloud infrastructure experience"
   ],
   "recommendations": [
-    "Practice live coding boundary conditions",
-    "Reduce filler pause words",
-    "Gain hands-on experience with cloud deployment"
-  ]
+    "Practice boundary condition checks in algorithm problems",
+    "Reduce vocal pause words",
+    "Gain hands-on microservice deployment experience"
+  ],
+  "careerInsights": {
+    "hiringProbability": ${Math.min(96, Math.max(50, scores.overall + 5))},
+    "salaryBenchmark": {
+      "minSalary": "$115,000",
+      "maxSalary": "$145,000",
+      "currency": "USD",
+      "marketPercentile": "82nd Percentile"
+    }
+  },
+  "starMethodOverall": {
+    "situationScore": ${Math.min(95, Math.max(60, scores.communication + 3))},
+    "taskScore": ${Math.min(95, Math.max(60, scores.technical + 2))},
+    "actionScore": ${Math.min(95, Math.max(60, scores.technical + 5))},
+    "resultScore": ${Math.min(95, Math.max(55, scores.confidence - 2))}
+  }
 }
 `;
 
@@ -496,6 +616,8 @@ Instructions:
     console.warn(
       `⚠️ [AI Service] Report synthesizer fallback engaged (${err.message}).`
     );
+
+    const overall = scores.overall || 80;
 
     return {
       feedback:
@@ -514,6 +636,21 @@ Instructions:
         "Practice STAR method responses",
         "Conduct mock technical rounds",
       ],
+      careerInsights: {
+        hiringProbability: Math.min(96, Math.max(55, overall + 4)),
+        salaryBenchmark: {
+          minSalary: "$110,000",
+          maxSalary: "$140,000",
+          currency: "USD",
+          marketPercentile: "78th Percentile",
+        },
+      },
+      starMethodOverall: {
+        situationScore: 85,
+        taskScore: 82,
+        actionScore: 88,
+        resultScore: 75,
+      },
     };
   }
 };

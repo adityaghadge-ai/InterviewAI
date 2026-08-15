@@ -61,6 +61,31 @@ const questionSchema = new mongoose.Schema(
     conceptsMissed: [{ type: String }],
     suggestedAnswer: { type: String, default: "" },
 
+    // AI Dynamic Follow-up & Copilot Hint Tracking
+    isFollowUp: {
+      type: Boolean,
+      default: false,
+    },
+
+    hintsUsed: {
+      type: Number,
+      default: 0,
+    },
+
+    hintText: {
+      type: String,
+      default: "",
+    },
+
+    // STAR Method Evaluation Breakdown
+    starBreakdown: {
+      situation: { type: Number, default: 80 },
+      task: { type: Number, default: 80 },
+      action: { type: Number, default: 80 },
+      result: { type: Number, default: 80 },
+      feedback: { type: String, default: "" },
+    },
+
     timestamp: {
       type: Date,
       default: Date.now,

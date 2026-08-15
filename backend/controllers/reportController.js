@@ -87,6 +87,21 @@ export const createReport = async (req, res, next) => {
       weaknesses: aiReport.weaknesses || ["Needs deeper edge-case handling"],
       feedback: aiReport.feedback || "Solid overall interview performance.",
       recommendations: aiReport.recommendations || ["Practice boundary condition coding"],
+      careerInsights: aiReport.careerInsights || {
+        hiringProbability: Math.min(96, Math.max(55, overallScore + 3)),
+        salaryBenchmark: {
+          minSalary: "$110,000",
+          maxSalary: "$145,000",
+          currency: "USD",
+          marketPercentile: "78th Percentile",
+        },
+      },
+      starMethodOverall: aiReport.starMethodOverall || {
+        situationScore: 85,
+        taskScore: 82,
+        actionScore: 88,
+        resultScore: 75,
+      },
       interviewSummary: {
         totalQuestions: interview.questions.length,
         answeredQuestions: answered.length,

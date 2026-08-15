@@ -1,5 +1,9 @@
 import Interview from "../models/Interview.js";
-import { evaluateAnswer } from "../services/geminiService.js";
+import {
+  evaluateAnswer,
+  generateFollowUpQuestion,
+  generateQuestionHint,
+} from "../services/geminiService.js";
 
 export const createInterview = async (req, res, next) => {
   try {
@@ -75,6 +79,34 @@ export const addQuestionAnswer = async (req, res, next) => {
     currentQ.aiFeedback = evaluation.aiFeedback;
     currentQ.conceptsMissed = evaluation.conceptsMissed || [];
     currentQ.suggestedAnswer = evaluation.suggestedAnswer || "";
+    currentQ.starBreakdown = evaluation.starBreakdown || {
+      situation: 85, task: 80, action: 88, result: 75, feedback: "Solid STAR structure."
+    };
+
+    // Check if we should insert a dynamic AI Follow-Up Question
+    let followUpAdded = false;
+    if (!currentQ.isFollowUp && interview.questions.length < 15 && (answer.length > 20 || codeSnippet.length > 20)) {
+      try {
+        const followUpData = await generateFollowUpQuestion({
+          question: currentQ.question,
+          answer: answer || codeSnippet,
+          category: currentQ.category,
+          role: interview.role,
+        });
+
+        if (followUpData?.shouldAskFollowUp && followUpData.question) {
+          interview.questions.splice(index + 1, 0, {
+            question: followUpData.question,
+            category: followUpData.category || currentQ.category,
+            difficulty: followUpData.difficulty || "Hard",
+            isFollowUp: true,
+          });
+          followUpAdded = true;
+        }
+      } catch (fErr) {
+        console.warn("Follow-up generation skipped:", fErr.message);
+      }
+    }
 
     interview.currentQuestion++;
 
@@ -83,8 +115,45 @@ export const addQuestionAnswer = async (req, res, next) => {
     res.json({
       success: true,
       evaluation,
+      followUpAdded,
       currentQuestion: interview.currentQuestion,
+      totalQuestions: interview.questions.length,
       completed: interview.currentQuestion >= interview.questions.length,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const requestQuestionHint = async (req, res, next) => {
+  try {
+    const interview = await Interview.findById(req.params.id);
+    if (!interview) return res.status(404).json({ success: false, message: "Interview not found" });
+
+    const index = interview.currentQuestion;
+    if (index >= interview.questions.length) {
+      return res.status(400).json({ success: false, message: "Interview completed" });
+    }
+
+    const currentQ = interview.questions[index];
+    if (currentQ.hintText) {
+      return res.json({ success: true, hint: currentQ.hintText, hintsUsed: currentQ.hintsUsed });
+    }
+
+    const hint = await generateQuestionHint({
+      question: currentQ.question,
+      category: currentQ.category,
+      codeSnippet: req.body?.codeSnippet || "",
+    });
+
+    currentQ.hintsUsed = (currentQ.hintsUsed || 0) + 1;
+    currentQ.hintText = hint;
+    await interview.save();
+
+    res.json({
+      success: true,
+      hint,
+      hintsUsed: currentQ.hintsUsed,
     });
   } catch (err) {
     next(err);

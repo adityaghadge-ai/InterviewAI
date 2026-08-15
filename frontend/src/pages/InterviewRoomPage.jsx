@@ -63,6 +63,24 @@ export default function InterviewRoomPage() {
   const [executingCode, setExecutingCode] = useState(false);
   const [codeOutput, setCodeOutput] = useState("");
 
+  // AI Copilot Hint state
+  const [hintText, setHintText] = useState("");
+  const [loadingHint, setLoadingHint] = useState(false);
+
+  const handleRequestHint = async () => {
+    setLoadingHint(true);
+    try {
+      const res = await axiosClient.post(`/interviews/${id}/hint`, { codeSnippet: code });
+      setHintText(res.data.hint || "Think about optimal time complexity and data structures.");
+      toast.success("AI Copilot Hint unlocked (-5 pts)");
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to fetch hint");
+    } finally {
+      setLoadingHint(false);
+    }
+  };
+
   const { stream, error: mediaError, startMedia } = useMediaRecorder(videoRef);
   const { modelsLoaded, emotionSamples, currentEmotions, startDetection, stopDetection } = useFaceDetection(videoRef);
   const { transcript, listening, startListening, stopListening, resetTranscript } = useSpeechRecognition();
@@ -135,10 +153,11 @@ export default function InterviewRoomPage() {
       setQuestionIndex(res.data.currentQuestion ?? 0);
       setTotalQuestions(res.data.totalQuestions || 5);
 
-      // Reset speech & code editors
+      // Reset speech & code editors & hint state
       resetTranscript();
       setCode(STARTER_CODES[language] || STARTER_CODES.javascript);
       setCodeOutput("");
+      setHintText("");
 
       // Read question aloud
       if (qObj?.question) {
@@ -459,18 +478,35 @@ export default function InterviewRoomPage() {
         {/* Right Column: Question Display, Monaco Code Editor / Speech Transcript, and Controls */}
         <div className="lg:col-span-8 space-y-6">
           {/* Question Card */}
-          <div className="glass-panel p-6 rounded-3xl relative border border-indigo-500/20">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
+          <div className="glass-panel p-6 rounded-3xl relative border border-indigo-500/20 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="badge-indigo">
                   {currentQuestionObj?.category || "General"}
                 </span>
                 <span className="px-3 py-1 rounded-lg bg-slate-800/80 border border-white/10 text-slate-300 text-xs font-semibold">
                   Difficulty: {currentQuestionObj?.difficulty || "Medium"}
                 </span>
+                {currentQuestionObj?.isFollowUp && (
+                  <span className="badge-rose animate-pulse flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 text-rose-400" /> Dynamic AI Follow-Up Challenge
+                  </span>
+                )}
               </div>
 
-              <span className="text-xs text-slate-400 font-bold">Step {questionIndex + 1} of {totalQuestions}</span>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={handleRequestHint}
+                  disabled={loadingHint}
+                  className="px-3 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center gap-1.5 transition-all"
+                  title="Request a directional hint from Gemini AI (-5 pts penalty)"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{loadingHint ? "Fetching Hint..." : "AI Copilot Hint (-5 pts)"}</span>
+                </button>
+
+                <span className="text-xs text-slate-400 font-bold">Step {questionIndex + 1} of {totalQuestions}</span>
+              </div>
             </div>
 
             {loadingQuestion ? (
@@ -482,6 +518,17 @@ export default function InterviewRoomPage() {
               <h2 className="text-xl sm:text-2xl font-bold text-white leading-snug">
                 {currentQuestionObj?.question}
               </h2>
+            )}
+
+            {/* Hint Box if Unlocked */}
+            {hintText && (
+              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-start gap-2 animate-in fade-in duration-200">
+                <Sparkles className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold uppercase tracking-wider block text-[10px] text-amber-400">AI Copilot Directional Nudge (-5 pts)</span>
+                  <p>{hintText}</p>
+                </div>
+              </div>
             )}
           </div>
 
