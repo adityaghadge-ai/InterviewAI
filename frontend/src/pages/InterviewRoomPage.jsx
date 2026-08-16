@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { Canvas } from "@react-three/fiber";
 import Editor from "@monaco-editor/react";
 import {
-  Mic, MicOff, Camera, Play, CheckCircle2, RotateCcw, AlertTriangle, Sparkles, Code2, Volume2, ArrowRight, ShieldAlert, Award, LogOut, X
+  Mic, MicOff, Camera, Play, CheckCircle2, RotateCcw, AlertTriangle, Sparkles, Code2, Volume2, ArrowRight, ShieldAlert, Award, LogOut, X, Users, Share2, MessageSquare, Send, Copy, Check, HelpCircle, ChevronDown, ChevronUp
 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -14,6 +14,7 @@ import { useFaceDetection } from "../hooks/useFaceDetection";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { processEmotionSamples } from "../utils/emotionAggregator";
 import { analyzeSpeechFluency } from "../utils/speechAnalyzer";
+import { socket } from "../socket.js";
 
 const STARTER_CODES = {
   javascript: `// Write your JavaScript solution here
@@ -67,6 +68,92 @@ export default function InterviewRoomPage() {
   const [hintText, setHintText] = useState("");
   const [loadingHint, setLoadingHint] = useState(false);
 
+  // Two-Way AI Conversation state
+  const [showClarifyPanel, setShowClarifyPanel] = useState(false);
+  const [clarifyInput, setClarifyInput] = useState("");
+  const [clarifyHistory, setClarifyHistory] = useState([]);
+  const [loadingClarify, setLoadingClarify] = useState(false);
+  const [aiSpeaking, setAiSpeaking] = useState(false);
+  const clarifyScrollRef = useRef(null);
+  // Socket.io Real-Time Peer Room state
+  const [peerConnectedCount, setPeerConnectedCount] = useState(1);
+  const [peerMessages, setPeerMessages] = useState([]);
+  const [chatInput, setChatInput] = useState("");
+  const [showChatDrawer, setShowChatDrawer] = useState(false);
+
+  const isRemoteEdit = useRef(false);
+
+  useEffect(() => {
+    socket.connect();
+    socket.emit("join_room", { roomId: id, userName: "Candidate User", userRole: "Candidate" });
+
+    socket.on("room_users_updated", ({ userCount }) => {
+      setPeerConnectedCount(userCount);
+    });
+
+    socket.on("peer_joined", ({ userName }) => {
+      toast.success(`👥 ${userName} joined your live collaborative room!`);
+    });
+
+    socket.on("peer_left", ({ userName }) => {
+      toast.error(`👥 ${userName} left the room.`);
+    });
+
+    socket.on("code_update", ({ code: newCode }) => {
+      isRemoteEdit.current = true;
+      setCode(newCode);
+    });
+
+    socket.on("language_update", ({ language: newLang }) => {
+      setLanguage(newLang);
+    });
+
+    socket.on("receive_peer_message", (msg) => {
+      setPeerMessages((prev) => [...prev, msg]);
+    });
+
+    return () => {
+      socket.off("room_users_updated");
+      socket.off("peer_joined");
+      socket.off("peer_left");
+      socket.off("code_update");
+      socket.off("language_update");
+      socket.off("receive_peer_message");
+      socket.disconnect();
+    };
+  }, [id]);
+
+  const handleCodeChange = (newCode) => {
+    setCode(newCode);
+    if (!isRemoteEdit.current) {
+      socket.emit("code_change", { roomId: id, code: newCode });
+    }
+    isRemoteEdit.current = false;
+  };
+
+  const handleLanguageChange = (newLang) => {
+    setLanguage(newLang);
+    setCode(STARTER_CODES[newLang] || STARTER_CODES.javascript);
+    socket.emit("language_change", { roomId: id, language: newLang });
+  };
+
+  const handleSendChatMessage = (e) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+
+    socket.emit("send_peer_message", {
+      roomId: id,
+      sender: "Candidate",
+      message: chatInput,
+    });
+    setChatInput("");
+  };
+
+  const handleCopyInviteLink = () => {
+    navigator.clipboard.writeText(window.location.href);
+    toast.success("🔗 Peer invite link copied! Send to your friend or recruiter.");
+  };
+
   const handleRequestHint = async () => {
     setLoadingHint(true);
     try {
@@ -78,6 +165,73 @@ export default function InterviewRoomPage() {
       toast.error("Failed to fetch hint");
     } finally {
       setLoadingHint(false);
+    }
+  };
+
+  // Two-Way Conversational AI: send user query, receive AI reply + optional voice
+  const speakAIResponse = (text) => {
+    if (!("speechSynthesis" in window) || !text) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 0.95;
+    utter.pitch = 1.05;
+    // Prefer a natural-sounding voice
+    const voices = window.speechSynthesis.getVoices();
+    const preferred = voices.find(
+      (v) => v.name.includes("Google") || v.name.includes("Natural") || v.name.includes("Samantha")
+    );
+    if (preferred) utter.voice = preferred;
+    setAiSpeaking(true);
+    utter.onend = () => setAiSpeaking(false);
+    utter.onerror = () => setAiSpeaking(false);
+    window.speechSynthesis.speak(utter);
+  };
+
+  const handleClarify = async (e) => {
+    e?.preventDefault();
+    const query = clarifyInput.trim();
+    if (!query || loadingClarify) return;
+
+    // Append user message immediately
+    const userMsg = { role: "user", text: query, ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) };
+    setClarifyHistory((prev) => [...prev, userMsg]);
+    setClarifyInput("");
+    setLoadingClarify(true);
+
+    try {
+      const res = await axiosClient.post(`/interviews/${id}/clarify`, {
+        userQuery: query,
+        conversationHistory: clarifyHistory,
+      });
+
+      const aiText = res.data.response || "I understand your question! Let me think...";
+      const aiMsg = { role: "ai", text: aiText, ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) };
+      setClarifyHistory((prev) => [...prev, aiMsg]);
+
+      // Auto-speak AI response
+      speakAIResponse(aiText);
+
+      // Scroll to bottom of chat
+      setTimeout(() => {
+        clarifyScrollRef.current?.scrollIntoView({ behavior: "smooth" });
+      }, 100);
+    } catch (err) {
+      console.error(err);
+      const errMsg = { role: "ai", text: "Sorry, I had trouble processing that. Could you rephrase your question?", ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) };
+      setClarifyHistory((prev) => [...prev, errMsg]);
+    } finally {
+      setLoadingClarify(false);
+    }
+  };
+
+  // Also allow mic input for clarification query
+  const handleClarifyVoiceInput = () => {
+    if (listening) {
+      stopListening();
+      setClarifyInput(transcript || clarifyInput);
+    } else {
+      resetTranscript();
+      startListening();
     }
   };
 
@@ -362,6 +516,27 @@ export default function InterviewRoomPage() {
 
         <div className="flex items-center gap-3">
           <button
+            onClick={handleCopyInviteLink}
+            className="px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-lg shadow-indigo-600/20"
+            title="Copy peer invite link"
+          >
+            <Users className="w-4 h-4 text-indigo-400" />
+            <span>Invite Peer ({peerConnectedCount})</span>
+          </button>
+
+          <button
+            onClick={() => setShowChatDrawer(!showChatDrawer)}
+            className="px-3.5 py-2 rounded-xl glass-card text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5 relative"
+            title="Peer Real-time Chat & Feedback"
+          >
+            <MessageSquare className="w-4 h-4 text-cyan-400" />
+            <span>Peer Chat</span>
+            {peerMessages.length > 0 && (
+              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping absolute -top-0.5 -right-0.5" />
+            )}
+          </button>
+
+          <button
             onClick={() => speakQuestion(currentQuestionObj?.question)}
             className="px-3.5 py-2 rounded-xl glass-card text-xs font-semibold text-slate-300 hover:text-white flex items-center gap-1.5"
             title="Read Question Aloud"
@@ -532,6 +707,180 @@ export default function InterviewRoomPage() {
             )}
           </div>
 
+          {/* ════════════════════════════════════════════════════
+              Two-Way AI Conversation Panel
+              Candidate can ask doubts / request clarification
+              AI responds in text + voice in real-time
+          ════════════════════════════════════════════════════ */}
+          <div className="glass-panel rounded-3xl overflow-hidden">
+            {/* Panel Header — always visible */}
+            <button
+              onClick={() => setShowClarifyPanel(!showClarifyPanel)}
+              className="w-full p-4 flex items-center justify-between hover:bg-white/5 transition-colors"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className={`p-1.5 rounded-lg ${showClarifyPanel ? "bg-violet-600/30 text-violet-300" : "bg-slate-800/60 text-slate-400"}`}>
+                  <HelpCircle className="w-4 h-4" />
+                </div>
+                <div className="text-left">
+                  <p className="text-sm font-bold text-white flex items-center gap-2">
+                    Ask InterviewAI
+                    {clarifyHistory.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-violet-600/30 text-violet-300 text-[10px] font-bold border border-violet-500/30">
+                        {clarifyHistory.length} msg{clarifyHistory.length !== 1 ? "s" : ""}
+                      </span>
+                    )}
+                    {aiSpeaking && (
+                      <span className="flex items-center gap-1 text-[10px] text-cyan-400 font-semibold animate-pulse">
+                        <Volume2 className="w-3 h-3" /> Speaking...
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-[11px] text-slate-400">Ask a doubt, request clarification, or ask for an example</p>
+                </div>
+              </div>
+              <div className="text-slate-400">
+                {showClarifyPanel ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </div>
+            </button>
+
+            {/* Expandable Chat Body */}
+            {showClarifyPanel && (
+              <div className="border-t border-white/10 flex flex-col" style={{ maxHeight: "320px" }}>
+                {/* Message History */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-[140px]">
+                  {clarifyHistory.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center h-full text-center space-y-2 py-4">
+                      <div className="w-10 h-10 rounded-2xl bg-violet-600/20 flex items-center justify-center border border-violet-500/30">
+                        <HelpCircle className="w-5 h-5 text-violet-400" />
+                      </div>
+                      <p className="text-xs text-slate-400 max-w-xs">
+                        Not sure about something? Ask the AI interviewer! You can type or use your mic.
+                      </p>
+                      <div className="flex flex-wrap gap-2 justify-center mt-1">
+                        {["Can you give an example?", "What does this question mean?", "What time complexity is expected?"].map((q) => (
+                          <button
+                            key={q}
+                            onClick={() => setClarifyInput(q)}
+                            className="px-2.5 py-1 rounded-lg border border-violet-500/20 bg-violet-600/10 text-violet-300 text-[10px] hover:bg-violet-600/20 transition-colors"
+                          >
+                            {q}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    clarifyHistory.map((msg, idx) => (
+                      <div
+                        key={idx}
+                        className={`flex gap-2.5 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}
+                      >
+                        {/* Avatar */}
+                        <div className={`w-7 h-7 rounded-xl flex-shrink-0 flex items-center justify-center text-[10px] font-bold ${
+                          msg.role === "user"
+                            ? "bg-indigo-600/40 text-indigo-300 border border-indigo-500/30"
+                            : "bg-violet-600/40 text-violet-300 border border-violet-500/30"
+                        }`}>
+                          {msg.role === "user" ? "You" : "AI"}
+                        </div>
+                        {/* Bubble */}
+                        <div className={`max-w-[80%] space-y-0.5 ${msg.role === "user" ? "items-end" : "items-start"} flex flex-col`}>
+                          <div className={`px-3 py-2 rounded-2xl text-xs leading-relaxed ${
+                            msg.role === "user"
+                              ? "bg-indigo-600/25 border border-indigo-500/20 text-indigo-100 rounded-tr-sm"
+                              : "bg-violet-600/15 border border-violet-500/20 text-slate-200 rounded-tl-sm"
+                          }`}>
+                            {msg.text}
+                          </div>
+                          <div className={`flex items-center gap-1.5 ${msg.role === "user" ? "flex-row-reverse" : ""}`}>
+                            <span className="text-[9px] text-slate-500">{msg.ts}</span>
+                            {msg.role === "ai" && (
+                              <button
+                                onClick={() => speakAIResponse(msg.text)}
+                                className="text-[9px] text-violet-400 hover:text-violet-300 flex items-center gap-0.5"
+                                title="Read aloud"
+                              >
+                                <Volume2 className="w-2.5 h-2.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+
+                  {/* AI Typing Indicator */}
+                  {loadingClarify && (
+                    <div className="flex gap-2.5">
+                      <div className="w-7 h-7 rounded-xl flex-shrink-0 flex items-center justify-center text-[10px] font-bold bg-violet-600/40 text-violet-300 border border-violet-500/30">AI</div>
+                      <div className="px-3 py-2.5 rounded-2xl rounded-tl-sm bg-violet-600/15 border border-violet-500/20 flex items-center gap-1">
+                        <div className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" style={{ animationDelay: "0ms" }} />
+                        <div className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" style={{ animationDelay: "150ms" }} />
+                        <div className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-bounce" style={{ animationDelay: "300ms" }} />
+                      </div>
+                    </div>
+                  )}
+
+                  <div ref={clarifyScrollRef} />
+                </div>
+
+                {/* Input Bar */}
+                <form
+                  onSubmit={handleClarify}
+                  className="p-3 border-t border-white/10 flex items-center gap-2 bg-slate-950/40"
+                >
+                  {/* Mic button — capture voice as input */}
+                  <button
+                    type="button"
+                    onClick={handleClarifyVoiceInput}
+                    className={`p-2 rounded-xl text-xs border transition-all flex-shrink-0 ${
+                      listening
+                        ? "bg-rose-500/25 border-rose-500/40 text-rose-300 animate-pulse"
+                        : "glass-card border-white/10 text-slate-400 hover:text-white"
+                    }`}
+                    title={listening ? "Stop mic & use transcript" : "Use mic to speak your question"}
+                  >
+                    {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  </button>
+
+                  <input
+                    type="text"
+                    value={clarifyInput || (listening ? transcript : "")}
+                    onChange={(e) => setClarifyInput(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleClarify(e)}
+                    placeholder={listening ? "🎙️ Listening... speak your question" : "Ask InterviewAI a doubt or question..."}
+                    className="flex-1 glass-input px-3 py-2 rounded-xl text-xs"
+                    disabled={loadingClarify}
+                  />
+
+                  {/* Stop speaking button */}
+                  {aiSpeaking && (
+                    <button
+                      type="button"
+                      onClick={() => { window.speechSynthesis.cancel(); setAiSpeaking(false); }}
+                      className="p-2 rounded-xl glass-card border border-white/10 text-slate-400 hover:text-rose-400 flex-shrink-0"
+                      title="Stop AI voice"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={loadingClarify || (!clarifyInput.trim() && !transcript.trim())}
+                    className="p-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white disabled:opacity-40 flex-shrink-0 transition-colors shadow-lg shadow-violet-600/20"
+                    title="Send question to AI Interviewer"
+                  >
+                    {loadingClarify
+                      ? <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      : <Send className="w-3.5 h-3.5" />
+                    }
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+
           {/* Technical Monaco Code Editor (If Technical Question) */}
           {isTechnicalQuestion && (
             <div className="glass-panel p-4 rounded-3xl space-y-3">
@@ -544,10 +893,7 @@ export default function InterviewRoomPage() {
                 <div className="flex items-center gap-3">
                   <select
                     value={language}
-                    onChange={(e) => {
-                      setLanguage(e.target.value);
-                      setCode(STARTER_CODES[e.target.value] || STARTER_CODES.javascript);
-                    }}
+                    onChange={(e) => handleLanguageChange(e.target.value)}
                     className="glass-input px-3 py-1.5 rounded-xl text-xs font-semibold"
                   >
                     <option value="javascript" className="bg-slate-900 text-white">JavaScript</option>
@@ -573,7 +919,7 @@ export default function InterviewRoomPage() {
                   language={language}
                   theme="vs-dark"
                   value={code}
-                  onChange={(val) => setCode(val || "")}
+                  onChange={(val) => handleCodeChange(val || "")}
                   options={{
                     fontSize: 13,
                     minimap: { enabled: false },
@@ -649,6 +995,65 @@ export default function InterviewRoomPage() {
           </div>
         </div>
       </div>
+
+      {/* Real-Time Peer Chat & Feedback Drawer */}
+      {showChatDrawer && (
+        <div className="fixed bottom-6 right-6 z-50 w-80 sm:w-96 glass-panel rounded-3xl p-4 shadow-2xl border border-indigo-500/30 flex flex-col h-[400px] animate-in slide-in-from-bottom duration-200">
+          <div className="flex items-center justify-between pb-3 border-b border-white/10">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-cyan-400" />
+              <h3 className="text-sm font-bold text-white">Peer & Recruiter Live Chat</h3>
+            </div>
+            <button
+              onClick={() => setShowChatDrawer(false)}
+              className="p-1 rounded-lg text-slate-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto py-3 space-y-2.5 text-xs">
+            {peerMessages.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 space-y-1">
+                <Users className="w-8 h-8 text-indigo-400/50" />
+                <p className="text-xs">No chat messages yet.</p>
+                <button
+                  onClick={handleCopyInviteLink}
+                  className="text-[10px] text-indigo-400 underline font-semibold"
+                >
+                  Share room link to invite a peer
+                </button>
+              </div>
+            ) : (
+              peerMessages.map((msg) => (
+                <div key={msg.id} className="p-2.5 rounded-xl bg-slate-900/80 border border-white/5 space-y-0.5">
+                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                    <span className="font-bold text-indigo-300">{msg.sender}</span>
+                    <span>{msg.timestamp}</span>
+                  </div>
+                  <p className="text-slate-200">{msg.message}</p>
+                </div>
+              ))
+            )}
+          </div>
+
+          <form onSubmit={handleSendChatMessage} className="pt-2 flex items-center gap-2 border-t border-white/10">
+            <input
+              type="text"
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Type message to peer..."
+              className="flex-1 glass-input px-3 py-2 rounded-xl text-xs"
+            />
+            <button
+              type="submit"
+              className="p-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

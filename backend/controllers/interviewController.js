@@ -3,6 +3,7 @@ import {
   evaluateAnswer,
   generateFollowUpQuestion,
   generateQuestionHint,
+  generateClarification,
 } from "../services/geminiService.js";
 
 export const createInterview = async (req, res, next) => {
@@ -271,6 +272,45 @@ export const getInterviewById = async (req, res, next) => {
     res.json({
       success: true,
       interview,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ============================================================
+// Two-Way Conversational Clarification from Candidate to AI
+// POST /interviews/:id/clarify
+// ============================================================
+export const clarifyQuestion = async (req, res, next) => {
+  try {
+    const { userQuery, conversationHistory } = req.body;
+
+    const interview = await Interview.findById(req.params.id);
+    if (!interview) {
+      return res.status(404).json({ success: false, message: "Interview not found" });
+    }
+
+    // Get the current active question
+    const currentQuestion = interview.questions?.find(
+      (q) => !q.answer || q.answer.trim() === ""
+    ) || interview.questions?.[interview.questions.length - 1];
+
+    if (!userQuery?.trim()) {
+      return res.status(400).json({ success: false, message: "userQuery is required" });
+    }
+
+    const aiResponse = await generateClarification({
+      question: currentQuestion?.question || "the current interview question",
+      category: currentQuestion?.category || "General",
+      role: interview.role,
+      userQuery: userQuery.trim(),
+      conversationHistory: conversationHistory || [],
+    });
+
+    res.json({
+      success: true,
+      response: aiResponse,
     });
   } catch (err) {
     next(err);

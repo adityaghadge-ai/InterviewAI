@@ -1,22 +1,18 @@
 
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 
 // Get Gemini API key from backend/.env
+// Supports both new AQ. auth keys (Google AI Studio 2026) and legacy AIzaSy keys
 const getApiKey = () => {
   const key = process.env.GEMINI_API_KEY;
-
-  if (
-    !key ||
-    key.includes("YOUR_API_KEY") ||
-    key.length < 20
-  ) {
+  if (!key || key.includes("YOUR_API_KEY") || key.length < 20) {
     return null;
   }
-
   return key;
 };
 
-// Helper to call Gemini with standard valid model names
+// Helper to call Gemini using the new @google/genai SDK
+// Supports AQ. auth keys (Google AI Studio 2026+) AND legacy AIzaSy keys
 const callGemini = async (prompt) => {
   const apiKey = getApiKey();
 
@@ -26,47 +22,48 @@ const callGemini = async (prompt) => {
     );
   }
 
+  const ai = new GoogleGenAI({ apiKey });
 
-
-  const genAI = new GoogleGenerativeAI(apiKey);
-
-  // Standard official Google Gemini models
+  // Current stable Gemini models (mid-2026) — ordered by availability
+  // Confirmed working with AQ. auth key via @google/genai SDK
   const modelsToTry = [
-    "gemini-2.5-flash",
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-    "gemini-2.0-flash-exp",
+    "gemini-flash-lite-latest",   // ✅ Confirmed working, fast & lightweight
+    "gemini-3.5-flash",           // Latest 3.5 generation
+    "gemini-3.1-flash-lite",      // 3.1 Flash Lite stable
+    "gemini-flash-latest",        // Alias (may 503 on high demand)
+    "gemini-pro-latest",          // Pro model (may hit quota)
+    "gemini-3.7-flash",           // 3.7 Flash generation
+    "gemini-3.6-flash",           // 3.6 Flash generation
   ];
 
   let lastError = null;
 
   for (const modelName of modelsToTry) {
     try {
-      const model = genAI.getGenerativeModel({
+      const response = await ai.models.generateContent({
         model: modelName,
+        contents: prompt,
       });
 
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-
-      return response.text();
+      return response.text;
     } catch (err) {
       lastError = err;
 
+      // Hard key error — no point trying other models
       if (
         err.message?.includes("API_KEY_INVALID") ||
         err.message?.includes("API key not valid") ||
-        err.message?.includes("404 Not Found")
+        err.message?.includes("PERMISSION_DENIED") ||
+        err.message?.includes("401")
       ) {
-        // Continue to check other model aliases or report clear error
+        break;
       }
+      // 404 = deprecated model name, try next; 503 = quota, try next
     }
   }
 
   throw new Error(
-    `All Gemini models failed: ${
-      lastError?.message || "Unknown error"
-    }`
+    `All Gemini models failed: ${lastError?.message || "Unknown error"}`
   );
 };
 
@@ -87,9 +84,12 @@ const callGrok = async (prompt) => {
   }
 
   const modelsToTry = [
-  "grok-4.5",
-  "grok-4.20-0309-non-reasoning",
-];
+    "grok-3-latest",   // Current stable Grok 3
+    "grok-3",          // Fixed version fallback
+    "grok-3-mini",     // Lightweight Grok 3
+    "grok-2-latest",   // Grok 2 stable (older but reliable)
+    "grok-2",          // Grok 2 fixed
+  ];
   let firstError = null;
 
   for (const modelName of modelsToTry) {
@@ -109,9 +109,21 @@ const callGrok = async (prompt) => {
 
       const errorData = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const errMsg = typeof errorData.error === "string" 
-          ? errorData.error 
+        const errMsg = typeof errorData.error === "string"
+          ? errorData.error
           : errorData.error?.message || errorData.message || `Grok API returned HTTP ${response.status}`;
+
+        // Billing/credits error — skip all remaining Grok models immediately
+        if (
+          errMsg.includes("credits") ||
+          errMsg.includes("license") ||
+          errMsg.includes("billing") ||
+          errMsg.includes("payment") ||
+          response.status === 402
+        ) {
+          throw new Error(`GROK_NO_CREDITS: ${errMsg}`);
+        }
+
         throw new Error(errMsg);
       }
 
@@ -145,8 +157,13 @@ const callAI = async (prompt) => {
       console.log("⚡ [AI Service] Invoking Grok AI fallback...");
       return await callGrok(prompt);
     } catch (grokErr) {
-      console.error("❌ [AI Service] Grok AI fallback failed:", grokErr.message);
-      throw new Error(`All AI Providers failed. Gemini: ${geminiError?.message || 'N/A'}, Grok: ${grokErr.message}`);
+      const isCreditsError = grokErr.message?.includes("GROK_NO_CREDITS") || grokErr.message?.includes("credits");
+      if (isCreditsError) {
+        console.warn("⚠️ [AI Service] Grok has no credits — skipping Grok entirely.");
+      } else {
+        console.error("❌ [AI Service] Grok AI fallback failed:", grokErr.message);
+      }
+      throw new Error(`All AI Providers failed. Gemiini: ${geminiError?.message || 'N/A'}, Grok: ${grokErr.message}`);
     }
   }
 
@@ -486,6 +503,74 @@ Instructions:
     return "Break down the problem into smaller steps and trace an example input manually.";
   }
 };
+
+// ============================================================
+// 4b. Two-Way Conversational Clarification — Candidate asks AI
+// ============================================================
+
+export const generateClarification = async ({
+  question,
+  category,
+  role,
+  userQuery,
+  conversationHistory = [],
+}) => {
+  // Build conversation context from prior messages
+  const historyText = conversationHistory.length > 0
+    ? `\nPrior conversation context:\n${conversationHistory
+        .map((m) => `${m.role === "user" ? "Candidate" : "Interviewer"}: ${m.text}`)
+        .join("\n")}`
+    : "";
+
+  const prompt = `
+You are a professional, friendly Technical Interviewer conducting a live interview.
+The candidate has just asked you a clarifying question or expressed a doubt about the current interview question.
+
+Current Interview Question:
+${question}
+
+Category: ${category || "Technical"}
+Target Role: ${role || "Software Engineer"}
+${historyText}
+
+Candidate's Current Query / Doubt:
+"${userQuery}"
+
+Instructions:
+1. Respond as a real interviewer would — helpful, clear, and professional.
+2. You MAY elaborate on the question, give context, reframe the problem, clarify ambiguity, answer conceptual doubts, or encourage the candidate.
+3. Do NOT directly give away the solution or full algorithm.
+4. Keep the response concise (2-5 sentences max) — spoken/conversational tone.
+5. Return ONLY a valid JSON object with a single "response" string field:
+
+{
+  "response": "Great question! The problem is asking you to find two numbers that sum to the target — consider what data structure allows O(1) lookups."
+}
+`;
+
+  try {
+    const raw = await callAI(prompt);
+    const parsed = cleanJSON(raw);
+    return parsed.response || "That's a thoughtful question! Try breaking the problem into smaller sub-problems and consider what data structure best fits.";
+  } catch (err) {
+    console.warn(`⚠️ [AI Service] Clarification fallback engaged (${err.message}).`);
+
+    // Intelligent offline fallback based on query keywords
+    const q = (userQuery || "").toLowerCase();
+    if (q.includes("example") || q.includes("instance")) {
+      return "Sure! Let's say the input is an array [2, 7, 11, 15] with target 9 — you'd look for a pair that adds up to 9. What pattern do you notice?";
+    } else if (q.includes("time") || q.includes("complexity") || q.includes("efficient")) {
+      return "Great question on complexity. Think about whether you need nested loops (O(n²)) or if there's a smarter one-pass approach using a hash map (O(n)).";
+    } else if (q.includes("approach") || q.includes("how") || q.includes("start")) {
+      return "A good starting point is to think about brute-force first — then ask yourself: can I trade space for time? Try identifying repeated sub-computations.";
+    } else if (q.includes("edge") || q.includes("corner")) {
+      return "Edge cases are important! Consider: empty inputs, single elements, duplicate values, and negative numbers. Always test your solution with these.";
+    } else {
+      return "That's a great clarifying question! The key idea here is to identify the core data transformation needed — think about what you're given and what the output should be.";
+    }
+  }
+};
+
 
 // ============================================================
 // 5. Generate Dynamic AI Follow-up Question

@@ -7,6 +7,7 @@ import {
   getInterviewById,
   requestQuestionHint,
   getNextQuestion,
+  clarifyQuestion,
 } from "../controllers/interviewController.js";
 import { protect } from "../middleware/authMiddleware.js";
 
@@ -19,6 +20,7 @@ router.get("/", getUserInterviews);
 router.get("/:id", getInterviewById);
 router.post("/:id/answer", addQuestionAnswer);
 router.post("/:id/hint", requestQuestionHint);
+router.post("/:id/clarify", clarifyQuestion);
 router.put("/:id/end", endInterview);
 router.get("/:id/next-question", getNextQuestion);
 

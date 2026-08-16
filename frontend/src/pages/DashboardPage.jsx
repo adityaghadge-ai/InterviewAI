@@ -1,11 +1,19 @@
 import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
-  Sparkles, Plus, LogOut, Award, BarChart3, Clock, ArrowRight, FileText, CheckCircle2, Play, User, Search, Filter
+  Sparkles, Plus, LogOut, Award, BarChart3, Clock, ArrowRight,
+  FileText, CheckCircle2, Play, User, Search, TrendingUp,
+  Brain, Calendar, Target
 } from "lucide-react";
 import axiosClient from "../api/axiosClient";
 import { useAuth } from "../context/AuthContext.jsx";
 import toast from "react-hot-toast";
+
+const STATUS_CONFIG = {
+  completed:   { label: "Completed",  bg: "bg-emerald-500/12 border-emerald-500/25 text-emerald-300" },
+  "in-progress":{ label: "In Progress", bg: "bg-amber-500/12 border-amber-500/25 text-amber-300" },
+  default:     { label: "Unknown",    bg: "bg-slate-500/12 border-slate-500/25 text-slate-300" },
+};
 
 export default function DashboardPage() {
   const [interviews, setInterviews] = useState([]);
@@ -17,249 +25,270 @@ export default function DashboardPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const fetchInterviews = async () => {
-      try {
-        const res = await axiosClient.get("/interviews");
+    axiosClient.get("/interviews")
+      .then((res) => {
         const list = res.data.interviews || res.data || [];
         setInterviews(Array.isArray(list) ? list : []);
-      } catch (err) {
-        console.error("Dashboard Error:", err);
-        toast.error("Failed to load interview history");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchInterviews();
+      })
+      .catch(() => toast.error("Failed to load interview history"))
+      .finally(() => setLoading(false));
   }, []);
 
-  const totalInterviews = interviews.length;
-  const completedInterviews = interviews.filter((i) => i.status === "completed");
-  const avgJdMatch = completedInterviews.length > 0
-    ? Math.round(completedInterviews.reduce((acc, i) => acc + (i.jdMatchScore || 75), 0) / completedInterviews.length)
-    : 80;
+  const totalInterviews   = interviews.length;
+  const completedList     = interviews.filter((i) => i.status === "completed");
+  const avgJdMatch        = completedList.length > 0
+    ? Math.round(completedList.reduce((a, i) => a + (i.jdMatchScore || 75), 0) / completedList.length)
+    : 0;
 
-  const filteredInterviews = interviews.filter((item) => {
-    const matchesStatus = filterStatus === "all" || item.status === filterStatus;
-    const matchesQuery = !searchQuery || item.role.toLowerCase().includes(searchQuery.toLowerCase()) || item.interviewType.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesStatus && matchesQuery;
+  const filtered = interviews.filter((i) => {
+    const okStatus = filterStatus === "all" || i.status === filterStatus;
+    const q = searchQuery.toLowerCase();
+    const okSearch = !q || i.role?.toLowerCase().includes(q) || i.interviewType?.toLowerCase().includes(q);
+    return okStatus && okSearch;
   });
 
   return (
-    <div className="min-h-screen p-4 sm:p-6 max-w-7xl mx-auto space-y-8 text-slate-100">
-      {/* Top Navbar */}
-      <div className="glass-panel p-4 sm:px-6 rounded-2xl flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-2.5 text-xl font-bold">
-          <div className="p-2 rounded-xl bg-purple-600/30 text-purple-400 border border-purple-500/30">
-            <Sparkles className="w-5 h-5 animate-pulse" />
-          </div>
-          <span className="gradient-text font-black text-2xl">InterviewAI</span>
-        </Link>
+    <div className="min-h-screen text-slate-100">
 
-        <div className="flex items-center gap-4">
-          <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-900/80 border border-white/10 text-xs text-slate-300">
-            <User className="w-4 h-4 text-purple-400" />
-            <span className="font-semibold">{user?.name || "Candidate"}</span>
-          </div>
-
-          <button
-            onClick={() => navigate("/interview/setup")}
-            className="px-4 py-2.5 rounded-xl gradient-button text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-purple-500/20"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Practice Round</span>
-          </button>
-
-          <button
-            onClick={logout}
-            className="p-2.5 rounded-xl glass-card text-slate-400 hover:text-rose-400 hover:border-rose-500/30 transition-colors"
-            title="Sign Out"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Hero Welcome Banner */}
-      <div className="glass-panel p-8 rounded-3xl relative overflow-hidden border border-purple-500/20 shadow-2xl">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative z-10">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-purple-400">Candidate Intelligence Hub</span>
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-white mt-1">Welcome back, {user?.name}!</h1>
-            <p className="text-slate-400 text-sm mt-1 max-w-xl">
-              Track your mock interview history, Gemini JD match scores, speech fluency metrics, and performance reports.
-            </p>
-          </div>
-
-          <button
-            onClick={() => navigate("/interview/setup")}
-            className="px-6 py-3.5 rounded-2xl gradient-button font-bold text-sm flex items-center justify-center gap-2 shadow-xl shadow-purple-500/25"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Start AI Practice Round</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Overview Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-        <div className="glass-card p-6 rounded-3xl">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Total Interviews</span>
-            <Award className="w-5 h-5 text-purple-400" />
-          </div>
-          <span className="text-3xl font-black text-white">{totalInterviews}</span>
-          <span className="block text-xs text-slate-400 mt-1">{completedInterviews.length} sessions completed</span>
-        </div>
-
-        <div className="glass-card p-6 rounded-3xl">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Avg JD Match Fit</span>
-            <BarChart3 className="w-5 h-5 text-cyan-400" />
-          </div>
-          <span className="text-3xl font-black text-cyan-400">{avgJdMatch}%</span>
-          <span className="block text-xs text-slate-400 mt-1">Gemini Resume vs JD score</span>
-        </div>
-
-        <div className="glass-card p-6 rounded-3xl">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Completed Reports</span>
-            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-          </div>
-          <span className="text-3xl font-black text-emerald-400">{completedInterviews.length}</span>
-          <span className="block text-xs text-slate-400 mt-1">Ready for review</span>
-        </div>
-      </div>
-
-      {/* Interview History Section */}
-      <div className="glass-panel p-6 sm:p-8 rounded-3xl space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <FileText className="w-5 h-5 text-purple-400" />
-            <span>Interview Sessions History</span>
-          </h2>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Search Input */}
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search role or type..."
-                className="glass-input pl-9 pr-3 py-1.5 rounded-xl text-xs font-medium w-44 sm:w-56"
-              />
+      {/* ── Navbar ─────────────────────────────── */}
+      <nav className="sticky top-0 z-50 border-b border-white/[0.06] bg-[#060912]/80 backdrop-blur-2xl">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between">
+          <Link to="/" className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-violet-600/25 border border-violet-500/30 flex items-center justify-center">
+              <Sparkles className="w-4 h-4 text-violet-400" />
             </div>
+            <span className="text-lg font-bold gradient-text tracking-tight">InterviewAI</span>
+          </Link>
 
-            {/* Filter Pills */}
-            <div className="flex items-center gap-1 p-1 bg-slate-900/80 rounded-xl border border-white/5 text-xs">
-              <button
-                onClick={() => setFilterStatus("all")}
-                className={`px-3 py-1 rounded-lg font-semibold transition-all ${
-                  filterStatus === "all" ? "bg-purple-600 text-white" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                All ({interviews.length})
-              </button>
-              <button
-                onClick={() => setFilterStatus("completed")}
-                className={`px-3 py-1 rounded-lg font-semibold transition-all ${
-                  filterStatus === "completed" ? "bg-purple-600 text-white" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                Completed ({completedInterviews.length})
-              </button>
-              <button
-                onClick={() => setFilterStatus("in-progress")}
-                className={`px-3 py-1 rounded-lg font-semibold transition-all ${
-                  filterStatus === "in-progress" ? "bg-purple-600 text-white" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                Active
-              </button>
+          <div className="flex items-center gap-3">
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.07] text-xs text-slate-300 font-medium">
+              <User className="w-3.5 h-3.5 text-violet-400" />
+              {user?.name || "Candidate"}
             </div>
-          </div>
-        </div>
-
-        {loading ? (
-          <div className="py-12 flex items-center justify-center gap-3 text-slate-400">
-            <div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
-            <span>Fetching interview history from database...</span>
-          </div>
-        ) : filteredInterviews.length === 0 ? (
-          <div className="py-12 text-center space-y-4">
-            <p className="text-slate-400 text-sm">No interview sessions found matching your criteria. Start your practice round now!</p>
             <button
               onClick={() => navigate("/interview/setup")}
-              className="px-6 py-3 rounded-xl gradient-button text-xs font-bold inline-flex items-center gap-2"
+              className="px-3.5 py-2 rounded-xl gradient-button text-xs font-semibold flex items-center gap-1.5"
             >
-              <Plus className="w-4 h-4" />
-              <span>Launch Practice Interview</span>
+              <Plus className="w-3.5 h-3.5" />
+              New Round
+            </button>
+            <button
+              onClick={logout}
+              className="p-2 rounded-xl glass-card text-slate-400 hover:text-rose-400 transition-colors"
+              title="Sign Out"
+            >
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredInterviews.map((interview) => (
-              <div
-                key={interview._id}
-                onClick={() =>
-                  navigate(
-                    interview.status === "completed"
-                      ? `/report/${interview._id}`
-                      : `/interview/${interview._id}`
-                  )
-                }
-                className="glass-card p-6 rounded-2xl space-y-4 cursor-pointer hover:border-purple-500/40 transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="px-2.5 py-1 rounded-lg bg-purple-600/20 text-purple-300 text-xs font-bold">
-                      {interview.interviewType || "Mixed"}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-slate-800 border border-white/10 text-slate-300 text-[10px] font-semibold">
-                      {interview.questionCount || interview.questions?.length || 5} Qs
-                    </span>
-                  </div>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    interview.status === "completed"
-                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                      : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                  }`}>
-                    {interview.status}
-                  </span>
-                </div>
+        </div>
+      </nav>
 
-                <div>
-                  <h3 className="text-lg font-bold text-white group-hover:text-purple-300 transition-colors">
-                    {interview.role}
-                  </h3>
-                  <p className="text-xs text-slate-400 mt-0.5">Experience: {interview.experience || "Fresher"}</p>
-                </div>
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 py-8 space-y-8">
 
-                {interview.jdMatchScore && (
-                  <div className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-slate-900/60 border border-white/5">
-                    <span className="text-slate-400">JD Fit Score:</span>
-                    <span className="font-bold text-cyan-400">{interview.jdMatchScore}%</span>
-                  </div>
-                )}
+        {/* ── Welcome Banner ─────────────────────── */}
+        <div className="glass-panel rounded-2xl p-7 sm:p-9 relative overflow-hidden border border-violet-500/12">
+          <div className="absolute -top-16 -right-16 w-64 h-64 bg-violet-600/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute -bottom-12 left-1/3 w-48 h-48 bg-cyan-500/6 rounded-full blur-3xl pointer-events-none" />
 
-                <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-white/5">
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    {new Date(interview.createdAt).toLocaleDateString()}
-                  </span>
-                  <span className="text-purple-400 font-semibold flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                    {interview.status === "completed" ? "View Report" : "Continue"}
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </span>
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div className="space-y-1">
+              <div className="section-label mb-2">Candidate Intelligence Hub</div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
+                Welcome back, {user?.name?.split(" ")[0] || "Candidate"} 👋
+              </h1>
+              <p className="text-slate-400 text-sm max-w-lg">
+                Track your mock interviews, JD match scores, speech analytics, and career readiness reports all in one place.
+              </p>
+            </div>
+
+            <button
+              onClick={() => navigate("/interview/setup")}
+              className="flex-shrink-0 px-6 py-3.5 rounded-2xl gradient-button font-semibold text-sm flex items-center gap-2.5 shadow-xl shadow-violet-700/25"
+            >
+              <Sparkles className="w-4 h-4" />
+              Start AI Practice Round
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* ── Stats Row ──────────────────────────── */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {[
+            {
+              label: "Total Sessions",
+              value: totalInterviews,
+              sub: `${completedList.length} completed`,
+              icon: <Award className="w-4.5 h-4.5 text-violet-400" />,
+              accent: "text-violet-400",
+              glow: "border-violet-500/15",
+            },
+            {
+              label: "Avg JD Fit Score",
+              value: `${avgJdMatch}%`,
+              sub: "Resume vs job description",
+              icon: <BarChart3 className="w-4.5 h-4.5 text-cyan-400" />,
+              accent: "text-cyan-400",
+              glow: "border-cyan-500/15",
+            },
+            {
+              label: "Completed Reports",
+              value: completedList.length,
+              sub: "Ready to download",
+              icon: <CheckCircle2 className="w-4.5 h-4.5 text-emerald-400" />,
+              accent: "text-emerald-400",
+              glow: "border-emerald-500/15",
+            },
+          ].map((s) => (
+            <div
+              key={s.label}
+              className={`glass-panel stat-card p-6 rounded-2xl border ${s.glow}`}
+            >
+              <div className="flex items-center justify-between mb-4">
+                <span className="text-xs font-bold uppercase tracking-widest text-slate-400">{s.label}</span>
+                <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center">
+                  {s.icon}
                 </div>
               </div>
-            ))}
+              <div className={`text-3xl font-extrabold ${s.accent} mb-1`}>{s.value}</div>
+              <div className="text-xs text-slate-500">{s.sub}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* ── Interview History ───────────────────── */}
+        <div className="glass-panel rounded-2xl p-6 sm:p-8 space-y-6">
+          {/* Header row */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <h2 className="text-lg font-bold text-white flex items-center gap-2.5">
+              <FileText className="w-5 h-5 text-violet-400" />
+              Interview History
+            </h2>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Search */}
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search role..."
+                  className="glass-input pl-8 pr-3 py-1.5 rounded-xl text-xs w-40 sm:w-52"
+                />
+              </div>
+
+              {/* Filter pills */}
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                {[
+                  { key: "all", label: `All (${interviews.length})` },
+                  { key: "completed", label: `Done (${completedList.length})` },
+                  { key: "in-progress", label: "Active" },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    onClick={() => setFilterStatus(f.key)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                      filterStatus === f.key
+                        ? "bg-violet-600 text-white shadow-lg shadow-violet-600/30"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-        )}
+
+          <div className="divider" />
+
+          {/* Content */}
+          {loading ? (
+            <div className="py-16 flex flex-col items-center gap-4 text-slate-400">
+              <div className="w-8 h-8 border-2 border-violet-500 border-t-transparent rounded-full animate-spin" />
+              <span className="text-sm">Loading your interview history...</span>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="py-16 flex flex-col items-center gap-4 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center">
+                <Brain className="w-7 h-7 text-violet-400" />
+              </div>
+              <div>
+                <p className="text-white font-semibold mb-1">No sessions found</p>
+                <p className="text-slate-400 text-sm">Start a practice round to build your history.</p>
+              </div>
+              <button
+                onClick={() => navigate("/interview/setup")}
+                className="px-5 py-2.5 rounded-xl gradient-button text-sm font-semibold flex items-center gap-2"
+              >
+                <Plus className="w-4 h-4" /> Start New Session
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filtered.map((iv) => {
+                const status = STATUS_CONFIG[iv.status] || STATUS_CONFIG.default;
+                const isCompleted = iv.status === "completed";
+                return (
+                  <div
+                    key={iv._id}
+                    onClick={() => navigate(isCompleted ? `/report/${iv._id}` : `/interview/${iv._id}`)}
+                    className="glass-card p-5 rounded-2xl cursor-pointer group card-hover-glow space-y-4"
+                  >
+                    {/* Top row */}
+                    <div className="flex items-start justify-between">
+                      <div className="flex flex-wrap gap-1.5">
+                        <span className="px-2.5 py-1 rounded-lg bg-violet-500/12 border border-violet-500/20 text-violet-300 text-[11px] font-semibold">
+                          {iv.interviewType || "Mixed"}
+                        </span>
+                        <span className="px-2 py-1 rounded-lg bg-white/[0.04] border border-white/[0.07] text-slate-400 text-[11px] font-medium">
+                          {iv.questionCount || iv.questions?.length || 5}Q
+                        </span>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${status.bg}`}>
+                        {status.label}
+                      </span>
+                    </div>
+
+                    {/* Role */}
+                    <div>
+                      <h3 className="text-base font-bold text-white group-hover:text-violet-300 transition-colors leading-snug">
+                        {iv.role}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">{iv.experience || "Fresher"} Level</p>
+                    </div>
+
+                    {/* JD match bar */}
+                    {iv.jdMatchScore && (
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between text-[10px] text-slate-400">
+                          <span>JD Match Fit</span>
+                          <span className="font-bold text-cyan-400">{iv.jdMatchScore}%</span>
+                        </div>
+                        <div className="progress-track">
+                          <div className="progress-fill-cyan" style={{ width: `${iv.jdMatchScore}%` }} />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Footer */}
+                    <div className="flex items-center justify-between pt-1 border-t border-white/[0.05] text-[11px]">
+                      <span className="text-slate-500 flex items-center gap-1.5">
+                        <Calendar className="w-3 h-3" />
+                        {new Date(iv.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                      </span>
+                      <span className="text-violet-400 font-semibold flex items-center gap-1 group-hover:gap-2 transition-all">
+                        {isCompleted ? "View Report" : "Continue"}
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
